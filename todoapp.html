@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Todo List</title>
+  <style>
+    body {
+      max-width: 520px;
+      margin: 3rem auto;
+      padding: 0 1rem;
+      font: 16px system-ui, sans-serif;
+      color: #222;
+    }
+
+    .todo-form {
+      display: grid;
+      gap: 0.6rem;
+      grid-template-columns: 1fr auto;
+    }
+
+    .todo-text-input,
+    .dependency-select {
+      box-sizing: border-box;
+      padding: 0.7rem;
+      font: inherit;
+    }
+
+    .todo-text-input {
+      min-width: 0;
+    }
+
+    .dependency-select {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+
+    button {
+      padding: 0.6rem 0.8rem;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .todo-list {
+      padding: 0;
+      list-style: none;
+    }
+
+    .todo-item {
+      display: grid;
+      grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.7rem 0;
+      border-bottom: 1px solid #ddd;
+    }
+
+    .todo-checkbox {
+      width: 1rem;
+      height: 1rem;
+      margin: 0;
+      justify-self: center;
+      cursor: pointer;
+    }
+
+    .todo-checkbox:disabled {
+      cursor: not-allowed;
+    }
+
+    .todo-copy {
+      min-width: 0;
+    }
+
+    .todo-text {
+      overflow-wrap: anywhere;
+    }
+
+    .todo-item.done .todo-text {
+      color: #777;
+      text-decoration: line-through;
+    }
+
+    .todo-status {
+      margin-top: 0.15rem;
+      color: #666;
+      font-size: 0.85rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;	
+    }
+  </style>
+</head>
+<body>
+  <h1>My Todo List</h1>
+
+  <form id="todo-form" class="todo-form">
+    <input
+      id="todo-input"
+      class="todo-text-input"
+      type="text"
+      placeholder="What needs doing?"
+      required
+    >
+    <button type="submit">Add</button>
+
+    <select id="dependency-select" class="dependency-select">
+      <option value="">No prerequisite</option>
+    </select>
+  </form>
+
+  <ul id="todo-list" class="todo-list"></ul>
+
+  <script>
+    const form = document.querySelector("#todo-form");
+    const input = document.querySelector("#todo-input");
+    const dependencySelect = document.querySelector("#dependency-select");
+    const list = document.querySelector("#todo-list");
+
+    let todos = JSON.parse(localStorage.getItem("todos") || "[]");
+
+    // Add IDs and dependency fields for tasks saved by an older version.
+    todos = todos.map((todo) => ({
+      id: todo.id || crypto.randomUUID(),
+      text: todo.text,
+      done: Boolean(todo.done),
+      dependsOn: todo.dependsOn || null
+    }));
+
+    function saveAndRender() {
+      localStorage.setItem("todos", JSON.stringify(todos));
+      renderDependencyOptions();
+      renderTodos();
+    }
+
+    function renderDependencyOptions() {
+      const currentValue = dependencySelect.value;
+      dependencySelect.replaceChildren();
+
+      const noDependency = document.createElement("option");
+      noDependency.value = "";
+      noDependency.textContent = "No prerequisite";
+      dependencySelect.append(noDependency);
+
+      todos
+        .filter((todo) => !todo.done)
+        .forEach((todo) => {
+          const option = document.createElement("option");
+          option.value = todo.id;
+          option.textContent = todo.text;
+          dependencySelect.append(option);
+        });
+
+      if ([...dependencySelect.options].some(
+        (option) => option.value === currentValue
+      )) {
+        dependencySelect.value = currentValue;
+      }
+    }
+
+    function renderTodos() {
+      list.replaceChildren();
+
+      todos.forEach((todo) => {
+        const prerequisite = todos.find(
+          (item) => item.id === todo.dependsOn
+        );
+        const blocked = prerequisite && !prerequisite.done;
+
+        const item = document.createElement("li");
+        item.className = "todo-item";
+        if (todo.done) item.classList.add("done");
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "todo-checkbox";
+        checkbox.checked = todo.done;
+        checkbox.disabled = Boolean(blocked);
+        checkbox.setAttribute("aria-label", `Mark ${todo.text} complete`);
+
+        checkbox.addEventListener("change", () => {
+          todo.done = checkbox.checked;
+          saveAndRender();
+        });
+
+        const copy = document.createElement("div");
+        copy.className = "todo-copy";
+
+        const text = document.createElement("div");
+        text.className = "todo-text";
+        text.textContent = todo.text;
+        copy.append(text);
+
+        if (blocked) {
+          const status = document.createElement("div");
+          status.className = "todo-status";
+          status.textContent = `Blocked until: ${prerequisite.text}`;
+	  status.title = `Blocked until: ${prerequisite.text}`;
+          copy.append(status);
+        }
+
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.textContent = "Delete";
+        deleteButton.addEventListener("click", () => {
+          todos = todos
+            .filter((item) => item.id !== todo.id)
+            .map((item) => ({
+              ...item,
+              // Clear dependencies on a task that was deleted.
+              dependsOn: item.dependsOn === todo.id ? null : item.dependsOn
+            }));
+
+          saveAndRender();
+        });
+
+        item.append(checkbox, copy, deleteButton);
+        list.append(item);
+      });
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+
+      const text = input.value.trim();
+      if (!text) return;
+
+      todos.push({
+        id: crypto.randomUUID(),
+        text,
+        done: false,
+        dependsOn: dependencySelect.value || null
+      });
+
+      input.value = "";
+      dependencySelect.value = "";
+      saveAndRender();
+      input.focus();
+    });
+
+    saveAndRender();
+  </script>
+</body>
+</html>
